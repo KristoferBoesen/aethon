@@ -1,0 +1,72 @@
+# =============================================================================
+# Frozen configuration for the test suite - do not edit to change behaviour.
+# =============================================================================
+# The tests assert exact values against this file. It exists so that editing
+# the real solver_config.yaml (choosing a material, pointing waste_source at
+# your own decay curve) can never break the test suite. A user following the
+# tutorial changes the root config constantly; that must stay their business.
+#
+# Only tests of the SHIPPED config's validity should read the root file, and
+# those must assert that it loads, not what is in it.
+# =============================================================================
+
+material: BorosilicateGlass
+
+materials:
+
+  BorosilicateGlass:
+    rho_base: 2230.0
+    k:  "1.2"
+    cp: "935.56 + 0.38953*T - 24617000/T**2"
+    centerline_limit_C: 500.0
+
+  CA_Recycling_Bg-CaF2:
+    rho_base: 2321.5
+    k:  "1.585 - 3.879e-4*T + 1.291e-7*T**2"
+    cp: "330.6 + 1.911*T - 1.086e-3*T**2"
+    centerline_limit_C: 500.0
+
+  CA_Emergency_Bg-CaF2-Zr:
+    rho_base: 3052.8
+    k:  "2.797 - 2.015e-3*T + 1.176e-6*T**2"
+    cp: "406.1 + 1.348*T - 7.654e-4*T**2"
+    centerline_limit_C: 500.0
+
+# Placeholder decay curve: Q(0) = 100 + 20 + 2 = 122.0 W/kg
+decay_terms:
+  - [100.0,  5.0]
+  - [ 20.0,  0.5]
+  - [  2.0,  0.05]
+
+campaign:
+  total_waste_mass_kg: 116.0
+  canister_aspect_ratio: 6.0
+
+pre_encapsulation_years:
+  min: 0.0833
+  max: 5.0
+
+safety_factor: 1.0
+
+passive:
+  ambient_C: 50.0
+  h: 5.0
+
+repositories:
+  Bentonite:
+    surface_limit_C: 100.0
+  Salt:
+    surface_limit_C: 200.0
+
+radii:
+  min: 0.05
+  max: 0.5
+  steps: 30
+
+loadings:
+  min: 5.0
+  max: 20.0
+  steps: 4
+
+nodes: 50
+max_years: 50.0
