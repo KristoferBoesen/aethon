@@ -2,7 +2,6 @@
 
 import os
 import tempfile
-import numpy as np
 import pytest
 from decay_preprocessor.chain_parser import parse_chain
 

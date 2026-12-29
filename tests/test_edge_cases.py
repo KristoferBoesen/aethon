@@ -35,6 +35,7 @@ def _make_props(decay_func=None):
 
 
 def _make_cfg(
+    decay=None,
     centerline_C=400.0,
     surface_C=100.0,
     sf=1.0,
@@ -43,11 +44,11 @@ def _make_cfg(
     h_passive=5.0,
 ):
     return {
+        "waste_form":         _make_props(decay),
         "centerline_limit_C": centerline_C,
         "safety_factor":      sf,
         "passive_ambient_C":  ambient_C,
         "passive_h":          h_passive,
-        "h_passive":          h_passive,
         "surface_limits_C":   {"Bentonite": surface_C, "Salt": 200.0},
         "nodes":              nodes,
         "max_years":          50.0,
@@ -71,14 +72,11 @@ class TestEdgeCases:
         find_min_h_active: T_center = T_inf < T_limit → passive sufficient → nan.
         find_total_decay_years: g(0) = −Q_allowable < 0 → immediately safe → 0.0.
         """
-        props = _make_props()
-        cfg   = _make_cfg()
+        cfg = _make_cfg()
 
         h_result = find_min_h_active(
             R=0.2,
             loading_fraction=0.0,
-            properties=props,
-            rho_base=_RHO,
             cfg=cfg,
             ambient_C=40.0,
             cooling_years=0.0,
@@ -90,8 +88,6 @@ class TestEdgeCases:
         t_result = find_total_decay_years(
             R=0.2,
             loading_fraction=0.0,
-            properties=props,
-            rho_base=_RHO,
             surface_limit_C=_SURFACE_C,
             cfg=cfg,
         )
@@ -106,15 +102,12 @@ class TestEdgeCases:
         Must not raise any exception.  The result will be inf (infeasible) or
         nan (passive sufficient at some weird edge), but never a Python crash.
         """
-        props = _make_props()
-        cfg   = _make_cfg()
+        cfg = _make_cfg()
 
         try:
             h_result = find_min_h_active(
                 R=0.2,
                 loading_fraction=0.999,
-                properties=props,
-                rho_base=_RHO,
                 cfg=cfg,
             ambient_C=40.0,
             cooling_years=0.0,
@@ -128,8 +121,6 @@ class TestEdgeCases:
             t_result = find_total_decay_years(
                 R=0.2,
                 loading_fraction=0.999,
-                properties=props,
-                rho_base=_RHO,
                 surface_limit_C=_SURFACE_C,
                 cfg=cfg,
             )
@@ -150,14 +141,11 @@ class TestEdgeCases:
         g(t) = Q_vol(t) − Q_allowable ≥ 0 − negative > 0 for all t
         → find_total_decay_years returns inf.
         """
-        props = _make_props()
-        cfg   = _make_cfg(ambient_C=40.0)
+        cfg = _make_cfg(ambient_C=40.0)
 
         result = find_total_decay_years(
             R=0.2,
             loading_fraction=0.1,
-            properties=props,
-            rho_base=_RHO,
             surface_limit_C=30.0,      # below the 40 °C ambient
             cfg=cfg,
         )
@@ -171,15 +159,12 @@ class TestEdgeCases:
 
         The solver must not crash.  Result may be nan, inf, or a finite float.
         """
-        props = _make_props()
-        cfg   = _make_cfg(nodes=5)
+        cfg = _make_cfg(nodes=5)
 
         try:
             h_result = find_min_h_active(
                 R=0.005,
                 loading_fraction=0.1,
-                properties=props,
-                rho_base=_RHO,
                 cfg=cfg,
             ambient_C=40.0,
             cooling_years=0.0,
@@ -197,14 +182,11 @@ class TestEdgeCases:
 
         The pipeline must converge and return a finite cooling time.
         """
-        props = _make_props(decay_func=lambda t: 50.0 * np.exp(-0.3 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 50.0 * np.exp(-0.3 * t))
 
         result = find_total_decay_years(
             R=0.3,
             loading_fraction=0.1,
-            properties=props,
-            rho_base=_RHO,
             surface_limit_C=_SURFACE_C,
             cfg=cfg,
         )
@@ -222,15 +204,12 @@ class TestEdgeCases:
         """
         import time
 
-        props = _make_props(decay_func=lambda t: 200.0 * np.exp(-1e-5 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 200.0 * np.exp(-1e-5 * t))
 
         t_start = time.monotonic()
         result  = find_total_decay_years(
             R=0.3,
             loading_fraction=0.3,
-            properties=props,
-            rho_base=_RHO,
             surface_limit_C=_SURFACE_C,
             cfg=cfg,
         )

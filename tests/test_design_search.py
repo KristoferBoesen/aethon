@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from aethon.analysis.pipeline import find_min_encap_years, find_total_decay_years
-from aethon.design.objectives import evaluate_cheap, evaluate_gate
+from aethon.design.objectives import evaluate_encapsulation, evaluate_passive
 from aethon.design.search import resolve_loadings, run_exploration
 
 _RHO = 2500.0
@@ -31,15 +31,14 @@ def _make_props(decay_func=None):
     }
 
 
-def _make_cfg(**overrides):
+def _make_cfg(decay=None, **overrides):
     cfg = {
         "waste_form_name": "TestGlass",
-        "waste_form": _make_props(),
+        "waste_form": _make_props(decay),
         "centerline_limit_C": 400.0,
         "safety_factor": 1.0,
         "passive_ambient_C": 50.0,
         "passive_h": 5.0,
-        "h_passive": 5.0,
         "surface_limits_C": {"Bentonite": 100.0, "Salt": 200.0},
         "cooling_archetypes": {},
         "total_waste_mass_kg": 500.0,
@@ -68,35 +67,39 @@ class TestMilestoneOrdering:
         Dropping the surface constraint can only relax the limit, so the
         coolers-off milestone cannot come after repository readiness.
         """
-        props, cfg = _make_props(), _make_cfg()
+        cfg = _make_cfg()
         for R in (0.08, 0.15, 0.25):
             t_coolers_off = find_total_decay_years(
-                R, 0.10, props, _RHO, cfg, surface_limit_C=np.inf,
+                R, 0.10, cfg, surface_limit_C=np.inf,
             )
             t_geo = find_total_decay_years(
-                R, 0.10, props, _RHO, cfg, surface_limit_C=100.0,
+                R, 0.10, cfg, surface_limit_C=100.0,
             )
             assert t_coolers_off <= t_geo + 1e-9, f"violated at R={R}"
 
     def test_full_ordering_holds(self):
         """t_encap <= t_coolers_off <= t_geo for a design needing real cooling."""
-        props, cfg = _make_props(), _make_cfg()
-        cheap = evaluate_cheap(0.25, 15.0, 100.0, props, cfg)
-        gate = evaluate_gate(0.25, 15.0, _STRONG, props, cfg, cheap["t_coolers_off_yr"])
+        cfg = _make_cfg()
+        passive = evaluate_passive(0.25, 15.0, 100.0, cfg)
+        encap = evaluate_encapsulation(
+            0.25, 15.0, _STRONG, cfg, passive["t_coolers_off_yr"],
+        )
 
-        assert gate["Feasible"]
-        assert gate["t_encap_yr"] <= cheap["t_coolers_off_yr"] + 1e-9
-        assert cheap["t_coolers_off_yr"] <= cheap["t_geo_yr"] + 1e-9
+        assert encap["Feasible"]
+        assert encap["t_encap_yr"] <= passive["t_coolers_off_yr"] + 1e-9
+        assert passive["t_coolers_off_yr"] <= passive["t_geo_yr"] + 1e-9
 
     def test_active_duration_is_the_difference(self):
         """t_active = t_coolers_off - t_encap whenever cooling is actually needed."""
-        props, cfg = _make_props(), _make_cfg()
-        cheap = evaluate_cheap(0.25, 15.0, 100.0, props, cfg)
-        gate = evaluate_gate(0.25, 15.0, _STRONG, props, cfg, cheap["t_coolers_off_yr"])
+        cfg = _make_cfg()
+        passive = evaluate_passive(0.25, 15.0, 100.0, cfg)
+        encap = evaluate_encapsulation(
+            0.25, 15.0, _STRONG, cfg, passive["t_coolers_off_yr"],
+        )
 
-        assert gate["t_active_yr"] > 0.0, "test design should need active cooling"
-        assert gate["t_encap_yr"] + gate["t_active_yr"] == pytest.approx(
-            cheap["t_coolers_off_yr"], rel=1e-6,
+        assert encap["t_active_yr"] > 0.0, "test design should need active cooling"
+        assert encap["t_encap_yr"] + encap["t_active_yr"] == pytest.approx(
+            passive["t_coolers_off_yr"], rel=1e-6,
         )
 
     def test_no_cooling_needed_when_encapsulation_is_late(self):
@@ -104,13 +107,14 @@ class TestMilestoneOrdering:
         If the waste is only sealed after it is already passively safe, the
         coolers never run — the LWR case.
         """
-        props = _make_props()
         cfg = _make_cfg(pre_encap_min_years=8.0, pre_encap_max_years=10.0)
-        cheap = evaluate_cheap(0.15, 10.0, 100.0, props, cfg)
-        gate = evaluate_gate(0.15, 10.0, _WEAK, props, cfg, cheap["t_coolers_off_yr"])
+        passive = evaluate_passive(0.15, 10.0, 100.0, cfg)
+        encap = evaluate_encapsulation(
+            0.15, 10.0, _WEAK, cfg, passive["t_coolers_off_yr"],
+        )
 
-        assert gate["Feasible"]
-        assert gate["t_active_yr"] == 0.0
+        assert encap["Feasible"]
+        assert encap["t_active_yr"] == 0.0
 
 
 # ===========================================================================
@@ -121,17 +125,17 @@ class TestMonotonicity:
 
     def test_weaker_cooling_forces_later_encapsulation(self):
         """A technology that removes less heat needs more decay before sealing."""
-        props, cfg = _make_props(), _make_cfg()
-        weak = find_min_encap_years(0.25, 0.15, props, _RHO, _WEAK, cfg)
-        strong = find_min_encap_years(0.25, 0.15, props, _RHO, _STRONG, cfg)
+        cfg = _make_cfg()
+        weak = find_min_encap_years(0.25, 0.15, _WEAK, cfg)
+        strong = find_min_encap_years(0.25, 0.15, _STRONG, cfg)
         assert strong <= weak
         assert weak > 0.0, "weak archetype should not cope immediately"
 
     def test_higher_loading_delays_every_milestone(self):
         """More waste per canister means more heat, so everything shifts later."""
-        props, cfg = _make_props(), _make_cfg()
-        low = evaluate_cheap(0.20, 5.0, 100.0, props, cfg)
-        high = evaluate_cheap(0.20, 20.0, 100.0, props, cfg)
+        cfg = _make_cfg()
+        low = evaluate_passive(0.20, 5.0, 100.0, cfg)
+        high = evaluate_passive(0.20, 20.0, 100.0, cfg)
 
         assert high["t_coolers_off_yr"] >= low["t_coolers_off_yr"]
         assert high["t_geo_yr"] >= low["t_geo_yr"]
@@ -139,22 +143,22 @@ class TestMonotonicity:
 
     def test_salt_allows_earlier_emplacement_than_bentonite(self):
         """A higher surface limit means less waiting before the repository."""
-        props, cfg = _make_props(), _make_cfg()
-        bentonite = evaluate_cheap(0.20, 10.0, 100.0, props, cfg)
-        salt = evaluate_cheap(0.20, 10.0, 200.0, props, cfg)
+        cfg = _make_cfg()
+        bentonite = evaluate_passive(0.20, 10.0, 100.0, cfg)
+        salt = evaluate_passive(0.20, 10.0, 200.0, cfg)
         assert salt["t_geo_yr"] <= bentonite["t_geo_yr"]
 
     def test_geology_does_not_change_coolers_off(self):
         """The interim store has no buffer, so geology is irrelevant to it."""
-        props, cfg = _make_props(), _make_cfg()
-        bentonite = evaluate_cheap(0.20, 10.0, 100.0, props, cfg)
-        salt = evaluate_cheap(0.20, 10.0, 200.0, props, cfg)
+        cfg = _make_cfg()
+        bentonite = evaluate_passive(0.20, 10.0, 100.0, cfg)
+        salt = evaluate_passive(0.20, 10.0, 200.0, cfg)
         assert bentonite["t_coolers_off_yr"] == pytest.approx(salt["t_coolers_off_yr"])
 
     def test_surface_binds_at_repository_emplacement(self):
         """The buffer limit is expected to govern, not the devitrification limit."""
-        props, cfg = _make_props(), _make_cfg()
-        result = evaluate_cheap(0.20, 10.0, 100.0, props, cfg)
+        cfg = _make_cfg()
+        result = evaluate_passive(0.20, 10.0, 100.0, cfg)
         assert result["Binding_At_Geo"] == "surface"
 
 
@@ -166,19 +170,27 @@ class TestFeasibilityWindow:
 
     def test_infeasible_when_window_closes_too_early(self):
         """A technology that cannot cope inside the user's window is rejected."""
-        props = _make_props(decay_func=lambda t: 5000.0 * np.exp(-0.05 * t))
-        cfg = _make_cfg(pre_encap_min_years=0.0, pre_encap_max_years=0.02)
-        cheap = evaluate_cheap(0.30, 20.0, 100.0, props, cfg)
-        gate = evaluate_gate(0.30, 20.0, _WEAK, props, cfg, cheap["t_coolers_off_yr"])
-        assert not gate["Feasible"]
+        cfg = _make_cfg(
+            decay=lambda t: 5000.0 * np.exp(-0.05 * t),
+            pre_encap_min_years=0.0, pre_encap_max_years=0.02,
+        )
+        passive = evaluate_passive(0.30, 20.0, 100.0, cfg)
+        encap = evaluate_encapsulation(
+            0.30, 20.0, _WEAK, cfg, passive["t_coolers_off_yr"],
+        )
+        assert not encap["Feasible"]
 
     def test_encapsulation_respects_the_earliest_delivery(self):
         """Waste cannot be sealed sooner than the operator can deliver it."""
-        props = _make_props(decay_func=lambda t: 0.01 * np.exp(-0.5 * t))
-        cfg = _make_cfg(pre_encap_min_years=2.0)
-        cheap = evaluate_cheap(0.10, 5.0, 100.0, props, cfg)
-        gate = evaluate_gate(0.10, 5.0, _STRONG, props, cfg, cheap["t_coolers_off_yr"])
-        assert gate["t_encap_yr"] == pytest.approx(2.0)
+        cfg = _make_cfg(
+            decay=lambda t: 0.01 * np.exp(-0.5 * t),
+            pre_encap_min_years=2.0,
+        )
+        passive = evaluate_passive(0.10, 5.0, 100.0, cfg)
+        encap = evaluate_encapsulation(
+            0.10, 5.0, _STRONG, cfg, passive["t_coolers_off_yr"],
+        )
+        assert encap["t_encap_yr"] == pytest.approx(2.0)
 
 
 # ===========================================================================
@@ -237,7 +249,7 @@ class TestRunExploration:
             pairs = set(zip(group["Radius_m"], group["Loading_Pct"]))
             assert len(pairs) == len(_RADII) * len(_LOADINGS)
 
-    def test_cheap_tier_is_never_missing(self, full_df):
+    def test_passive_tier_is_never_missing(self, full_df):
         """
         The passive milestones are computed unconditionally, so they must be
         present on every row even where the transient gate found no answer.
@@ -300,8 +312,10 @@ class TestRunExploration:
         A design no technology can handle still belongs in the output: the
         encapsulation map shades that region, which needs the rows present.
         """
-        props = _make_props(decay_func=lambda t: 5000.0 * np.exp(-0.05 * t))
-        cfg = _make_cfg(waste_form=props, pre_encap_max_years=0.02)
+        cfg = _make_cfg(
+            decay=lambda t: 5000.0 * np.exp(-0.05 * t),
+            pre_encap_max_years=0.02,
+        )
         result = run_exploration(
             cfg=cfg,
             radii=np.array([0.25, 0.30]),

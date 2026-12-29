@@ -5,7 +5,6 @@ so these tests are independent of solver_config.yaml content.
 """
 
 import numpy as np
-import pytest
 from aethon.constants import KELVIN_OFFSET
 from aethon.physics.fem_solver import WasteForm
 

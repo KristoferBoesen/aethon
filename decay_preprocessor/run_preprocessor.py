@@ -1,39 +1,13 @@
 """
-CLI entry point for the decay heat preprocessor.
+Command-line entry point for the decay heat preprocessor.
 
-Reads an isotope inventory CSV, runs the full Bateman decay chain solver,
-fits a sum-of-exponentials to the output, and prints the fitted parameters
-formatted for direct paste into ``solver_config.yaml``.
+Solves the decay of an isotope inventory, fits a sum of exponentials to its
+heat output, and writes to ``--output-dir``:
 
-Usage::
-
-    decay-preprocessor \\
-        --inventory path/to/inventory.csv \\
-        --chain     path/to/chain.xml \\
-        --output-dir  results/decay
-
-Heat output is normalised to W/kg using a mass derived from the inventory's own
-atom counts, so no mass need be supplied.  ``--sample-mass`` overrides it, for
-the case where the CSV deliberately lists only part of the waste.
-
-The size of the waste *campaign* is a separate matter entirely and is not
-handled here — specific power does not depend on how much waste there is.  Set
-``campaign.total_waste_mass_kg`` in ``solver_config.yaml`` instead.
-
-The inventory CSV must have two columns:
-
-- ``Isotope`` — nuclide name string matching the chain file (e.g. ``"Co60"``)
-- ``Atoms``   — number of atoms at t = 0
-
-Chain XML files (OpenMC format) can be obtained from:
-    https://openmc.org/nuclear-data/
-
-Output files written to ``--output-dir`` (default: current directory):
-
-- ``waste_source.yaml`` — fitted decay terms + masses; reference this from
-  ``solver_config.yaml`` via ``waste_source:``
-- ``decay_curve.csv`` — raw Bateman solution (Time_Years, Heat_Watts, Specific_Power_W_kg)
-- ``decay_fit.png``   — diagnostic plot comparing Bateman solution to fitted curve
+- ``waste_source.yaml``: the fitted terms, for ``waste_source:`` in
+  ``solver_config.yaml``
+- ``decay_curve.csv``: the computed curve
+- ``decay_fit.png``: the curve against its fit
 """
 
 import argparse
@@ -43,47 +17,21 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from decay_preprocessor.chain_parser import parse_chain
 from decay_preprocessor.bateman_solver import solve_decay
+from decay_preprocessor.chain_parser import parse_chain
 from decay_preprocessor.decay_fitter import fit_decay_curve, plot_fit
 from decay_preprocessor.inventory import inventory_mass_kg
 
+_MASS_DISCREPANCY_FACTOR = 2.0
+
 
 def write_waste_source(
-    path,
-    terms,
-    sample_mass_kg,
-    r2,
-    rmse,
-    inventory=None,
-    chain=None,
+    path, terms, sample_mass_kg, r2, rmse, inventory=None, chain=None,
 ):
     """
-    Write the fitted waste stream to a standalone ``waste_source.yaml``.
+    Write the fitted terms to a ``waste_source.yaml``.
 
-    This is the handoff between the two halves of the toolchain.  A separate
-    file is used rather than editing ``solver_config.yaml`` in place: the
-    config is hand-written and full of comments, and rewriting it by line
-    matching is fragile — it silently depends on indentation and on being run
-    from the right working directory.  A generated file is also the honest
-    representation, since everything in it is derived output that should be
-    regenerated rather than hand-edited.
-
-    Point the solver at it with ``waste_source: path/to/waste_source.yaml``.
-
-    Parameters
-    ----------
-    path : Path
-        Destination file.
-    terms : list of (float, float)
-        Fitted ``(Amplitude [W/kg], DecayConstant [1/yr])`` pairs.
-    sample_mass_kg : float
-        Mass the decay curve is normalised by — recorded as provenance, since
-        every value in ``decay_terms`` scales with it.
-    r2, rmse : float
-        Fit quality, recorded so a stale or poor fit is visible downstream.
-    inventory, chain : str, optional
-        Source paths, recorded for provenance.
+    Everything except *terms* is recorded as provenance only.
     """
     payload = {
         "decay_terms": [[float(f"{A:.6g}"), float(f"{lam:.6g}")] for A, lam in terms],
@@ -103,69 +51,38 @@ def write_waste_source(
         "# Reference from solver_config.yaml with:\n"
         f"#   waste_source: {Path(path).name}\n\n"
     )
-    # default_flow_style=None keeps the outer mapping in block style while
-    # rendering each [amplitude, lambda] pair inline, matching how decay_terms
-    # are written by hand in solver_config.yaml.
     body = yaml.safe_dump(payload, sort_keys=False, default_flow_style=None)
     Path(path).write_text(header + body, encoding="utf-8")
 
 
-# A supplied mass this far from the computed one is more likely a mistake than
-# a genuinely partial inventory. Confusing waste mass with canister mass is off
-# by roughly the inverse loading fraction, so an order of magnitude.
-_MASS_DISCREPANCY_FACTOR = 2.0
-
-
 def _resolve_sample_mass(supplied, computed):
-    """
-    Decide which mass to normalise by, and say so.
-
-    The computed value comes from the inventory's own atom counts and is right
-    whenever the CSV lists every nuclide present. An override is legitimate for
-    a partial inventory, but is also how a mistake enters, so a large
-    disagreement is worth flagging rather than accepting in silence.
-
-    Parameters
-    ----------
-    supplied : float or None
-        The ``--sample-mass`` override, if given.
-    computed : float
-        Mass derived from the inventory [kg].
-
-    Returns
-    -------
-    float
-        The mass to use [kg].
-    """
+    """The mass to normalise by, warning if an override looks like a mistake."""
     if supplied is None:
         return computed
 
     print(f"      Using --sample-mass override; inventory implies "
           f"{computed:.6g} kg")
 
-    if computed > 0.0:
-        ratio = supplied / computed
-        if ratio > _MASS_DISCREPANCY_FACTOR or ratio < 1.0 / _MASS_DISCREPANCY_FACTOR:
-            print(
-                f"      Warning: that is {ratio:.3g}x the inventory mass.\n"
-                "      Expected if the inventory is deliberately partial. If "
-                "not, check you have\n"
-                "      not supplied a canister or glass-composite mass - "
-                "specific power must be\n"
-                "      per kg of waste, and every temperature scales with it.",
-                file=sys.stderr,
-            )
-
+    ratio = supplied / computed if computed > 0.0 else 1.0
+    if not 1.0 / _MASS_DISCREPANCY_FACTOR <= ratio <= _MASS_DISCREPANCY_FACTOR:
+        print(
+            f"      Warning: that is {ratio:.3g}x the inventory mass.\n"
+            "      Expected if the inventory is deliberately partial. If "
+            "not, check you have\n"
+            "      not supplied a canister or glass-composite mass - "
+            "specific power must be\n"
+            "      per kg of waste, and every temperature scales with it.",
+            file=sys.stderr,
+        )
     return supplied
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(
         description="Decay Heat Preprocessor - Bateman solver + exponential fitter",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
-    # --- Required arguments --------------------------------------------------
     parser.add_argument(
         "--inventory", required=True,
         help=(
@@ -180,9 +97,8 @@ def main(argv=None):
             "Chain files can be obtained from https://openmc.org/nuclear-data/"
         ),
     )
-    # --- Optional arguments --------------------------------------------------
     parser.add_argument(
-        "--sample-mass", type=float, default=None,
+        "--sample-mass", type=float,
         help=(
             "Override the waste mass [kg]. By default it is computed from the "
             "inventory's own atom counts, which is correct whenever the CSV "
@@ -221,20 +137,22 @@ def main(argv=None):
         ),
     )
 
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # --- Step 1: Parse chain file --------------------------------------------
     print(f"[1/4] Parsing chain file:  {args.chain}")
     nuc_to_idx, decay_constants, q_values, matrix_A = parse_chain(args.chain)
     print(f"      {len(nuc_to_idx):,} nuclides loaded.")
 
-    # --- Step 2: Load inventory ----------------------------------------------
     print(f"[2/4] Loading inventory:   {args.inventory}")
     inventory_df = pd.read_csv(args.inventory, comment="#")
-    n_matched = sum(1 for iso in inventory_df["Isotope"] if iso in nuc_to_idx)
+    n_matched = inventory_df["Isotope"].isin(nuc_to_idx).sum()
     print(
         f"      {len(inventory_df)} isotopes in inventory, "
         f"{n_matched} matched to chain."
@@ -259,7 +177,6 @@ def main(argv=None):
     sample_mass = _resolve_sample_mass(args.sample_mass, computed_mass)
     print(f"      Waste mass: {sample_mass:.6g} kg")
 
-    # --- Step 3: Solve Bateman equations -------------------------------------
     print(f"[3/4] Solving decay chain for {args.duration:.1f} years ...")
     result_df = solve_decay(
         inventory_df=inventory_df,
@@ -275,7 +192,6 @@ def main(argv=None):
     result_df.to_csv(csv_path, index=False)
     print(f"      Saved: {csv_path}")
 
-    # --- Step 4: Fit sum-of-exponentials -------------------------------------
     print("[4/4] Fitting sum-of-exponentials ...")
     terms, r2, rmse = fit_decay_curve(
         result_df["Time_Years"].values,
@@ -283,7 +199,6 @@ def main(argv=None):
         cutoff_years=args.cutoff_years,
     )
 
-    # --- Print YAML-ready output ---------------------------------------------
     print("\n" + "=" * 60)
     print(f"Fit quality:  R^2 = {r2:.8f}  |  RMSE = {rmse:.2f} W/kg")
     print(f"Terms fitted: {len(terms)}")
@@ -293,7 +208,6 @@ def main(argv=None):
         print(f"    - [{A:.6g}, {lam:.6g}]")
     print()
 
-    # --- Save diagnostic plot ------------------------------------------------
     plot_path = output_dir / "decay_fit.png"
     plot_fit(
         result_df["Time_Years"].values,
@@ -304,7 +218,6 @@ def main(argv=None):
     )
     print(f"Plot saved:   {plot_path}")
 
-    # --- Write the handoff file ---------------------------------------------
     if not args.no_waste_source:
         source_path = output_dir / "waste_source.yaml"
         write_waste_source(

@@ -12,8 +12,6 @@ import re
 from pathlib import Path
 
 import pandas as pd
-import pytest
-import yaml
 
 from aethon import console
 from aethon.design.report import sweep_stats

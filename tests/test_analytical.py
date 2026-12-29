@@ -2,80 +2,46 @@
 
 import numpy as np
 import pytest
-from aethon.physics.analytical import (
-    steady_state_centerline,
-    steady_state_surface,
-    max_allowable_heat_rate,
-)
+
+from aethon.physics.analytical import allowable_heat_rate_components
 
 
-def test_centerline_hand_calculation():
+def test_centerline_limit_by_hand():
     """
-    T_center = T_inf + Q*R/(2h) + Q*R^2/(4k)
+    Inverting T_center = T_inf + Q*R/(2h) + Q*R^2/(4k), with 460 K of headroom:
 
-    With Q=18400, R=0.2, k=2.0, h=5.0, T_inf=313.15:
-      = 313.15 + 18400*0.2/10 + 18400*0.04/8
-      = 313.15 + 368 + 92
-      = 773.15 K  (500 °C)
+        Q = 460 / (0.2/10 + 0.04/8) = 460 / 0.025 = 18400 W/m3
     """
-    T = steady_state_centerline(
-        Q_vol=18400.0, R=0.2, k=2.0, h=5.0, T_inf=313.15,
-    )
-    assert pytest.approx(T, abs=0.01) == 773.15
-
-
-def test_surface_hand_calculation():
-    """
-    T_surface = T_inf + Q*R/(2h)
-
-    With Q=18400, R=0.2, h=5.0, T_inf=313.15:
-      = 313.15 + 18400*0.2/10
-      = 313.15 + 368 = 681.15 K
-    """
-    T = steady_state_surface(
-        Q_vol=18400.0, R=0.2, h=5.0, T_inf=313.15,
-    )
-    assert pytest.approx(T, abs=0.01) == 681.15
-
-
-def test_max_allowable_centerline_binding():
-    """
-    When the surface limit is generous (e.g. Salt at 473.15 K = 200°C),
-    the centerline constraint should be the binding one.
-    """
-    k_const = lambda T: 2.0  # noqa: E731
-
-    Q_allow = max_allowable_heat_rate(
+    Q_center, _ = allowable_heat_rate_components(
         R=0.2, h=5.0, T_inf=313.15,
-        T_limit_center=773.15,   # 500 °C
-        T_limit_surface=473.15,  # 200 °C
-        k_func=k_const,
+        T_limit_center=773.15,
+        T_limit_surface=np.inf,
+        k_func=lambda T: 2.0,
     )
-
-    # Verify: plugging Q_allow back into centerline formula gives <= T_limit
-    T_check = steady_state_centerline(Q_allow, R=0.2, k=2.0, h=5.0, T_inf=313.15)
-    assert T_check <= 773.15 + 0.01
+    assert Q_center == pytest.approx(18400.0)
 
 
-def test_max_allowable_surface_binding():
+def test_surface_limit_by_hand():
     """
-    With a tight surface limit (Bentonite: 100°C = 373.15 K), the surface
-    constraint should bind before the centerline limit.
-    """
-    k_const = lambda T: 2.0  # noqa: E731
+    Inverting T_surface = T_inf + Q*R/(2h), with 60 K of headroom:
 
-    Q_allow = max_allowable_heat_rate(
+        Q = 60 / (0.2/10) = 3000 W/m3
+    """
+    Q_center, Q_surface = allowable_heat_rate_components(
         R=0.2, h=5.0, T_inf=313.15,
-        T_limit_center=773.15,   # 500 °C
-        T_limit_surface=373.15,  # 100 °C
-        k_func=k_const,
+        T_limit_center=773.15,
+        T_limit_surface=373.15,
+        k_func=lambda T: 2.0,
     )
+    assert Q_surface == pytest.approx(3000.0)
+    assert Q_surface < Q_center
 
-    # Surface-limited: Q_allow = (373.15 - 313.15) / (0.2 / 10) = 60 / 0.02 = 3000
-    assert pytest.approx(Q_allow, rel=1e-3) == 3000.0
 
-
-def test_zero_heat_gives_ambient():
-    """With no heat generation, all temperatures should equal T_inf."""
-    assert steady_state_centerline(0.0, R=0.5, k=1.0, h=10.0, T_inf=300.0) == 300.0
-    assert steady_state_surface(0.0, R=0.5, h=10.0, T_inf=300.0) == 300.0
+def test_unconstrained_surface_allows_any_heat():
+    _, Q_surface = allowable_heat_rate_components(
+        R=0.2, h=5.0, T_inf=313.15,
+        T_limit_center=773.15,
+        T_limit_surface=np.inf,
+        k_func=lambda T: 2.0,
+    )
+    assert Q_surface == np.inf

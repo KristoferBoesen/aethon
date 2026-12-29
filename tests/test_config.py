@@ -142,7 +142,6 @@ def test_passive_conditions(cfg):
     """The passive phases carry the site's worst-case design basis."""
     assert cfg["passive_ambient_C"] == 50.0
     assert cfg["passive_h"] == 5.0
-    assert cfg["h_passive"] == cfg["passive_h"]
 
 
 def test_campaign_and_window(cfg):
@@ -165,7 +164,7 @@ def test_config_has_required_keys(cfg):
     required = [
         "waste_form_name", "waste_form",
         "centerline_limit_C", "safety_factor", "surface_limits_C",
-        "passive_ambient_C", "passive_h", "h_passive",
+        "passive_ambient_C", "passive_h",
         "cooling_archetypes", "archetype_names",
         "total_waste_mass_kg", "canister_aspect_ratio",
         "pre_encap_min_years", "pre_encap_max_years",
@@ -249,5 +248,4 @@ def test_shipped_config_loads():
     """
     shipped = load_config(_SHIPPED_CONFIG)
     assert callable(shipped["waste_form"]["decay"])
-    assert shipped["waste_form_name"] in shipped["surface_limits_C"] or True
     assert shipped["total_waste_mass_kg"] is None or shipped["total_waste_mass_kg"] > 0
