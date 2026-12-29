@@ -167,8 +167,8 @@ campaign:
   canister_aspect_ratio: 6.0     # height / radius
 ```
 
-`total_waste_mass_kg` is overridden by `waste_source` when that file records
-it. Affects fleet size only, never temperature.
+`total_waste_mass_kg` is set only here or with `--total-mass`, never by
+`waste_source`. Affects fleet size only, never temperature.
 
 ### Pre-encapsulation window
 
@@ -447,13 +447,11 @@ decay_terms:
 sample_mass_kg: 115.984
 fit_r_squared: 0.9999966548937562
 fit_rmse_W_per_kg: 0.3301081814006397
-total_waste_mass_kg: 115.984
 source_inventory: examples/msr_inventory_5y.csv
 source_chain: data/chain_endfb71_pwr.xml
 ```
 
-`decay_terms` and `total_waste_mass_kg` are consumed by the solver; the rest is
-provenance.
+Only `decay_terms` is consumed by the solver; the rest is provenance.
 
 ---
 
@@ -534,11 +532,8 @@ It is **re-runnable**. The header carries the exact command:
 # Decay curve originally from: examples/ca_recycling_waste_source.yaml
 ```
 
-Both enumerated dimensions round-trip, by different routes. `repositories`
-defines the geologies, so writing it is enough. `cooling_archetypes` only
-overrides entries in the built-in library, so the selection is written
-separately as `archetypes`. Without that a rerun would widen to every
-technology and produce more rows than the results it claims to describe.
+Only the geologies and cooling technologies that were compared are written, so
+a rerun compares the same ones.
 
 The reproduce command therefore needs no flags.
 

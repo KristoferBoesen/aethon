@@ -23,7 +23,6 @@ Q_vol(t) = A·exp(−λt)·ρ_eff·loading, the time at which Q_vol = Q_allowabl
 
 import math
 import numpy as np
-import pytest
 
 from aethon.analysis.pipeline import find_min_h_active, find_total_decay_years
 from aethon.constants import KELVIN_OFFSET
@@ -47,6 +46,7 @@ def _make_props(decay_func=None):
 
 
 def _make_cfg(
+    decay=None,
     centerline_C=400.0,
     sf=1.0,
     nodes=15,
@@ -55,11 +55,11 @@ def _make_cfg(
 ):
     """Return a minimal config dict for pipeline tests."""
     return {
+        "waste_form":         _make_props(decay),
         "centerline_limit_C": centerline_C,
         "safety_factor":      sf,
         "passive_ambient_C":  passive_ambient_C,
         "passive_h":          passive_h,
-        "h_passive":          passive_h,
         "nodes":              nodes,
         "max_years":          50.0,
     }
@@ -73,13 +73,10 @@ class TestFindMinHActive:
 
     def test_passive_sufficient_returns_nan(self):
         """Very low decay → peak T well below limit at h_passive → returns nan."""
-        props = _make_props(decay_func=lambda t: 0.001 * np.exp(-0.5 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 0.001 * np.exp(-0.5 * t))
         result = find_min_h_active(
             R=0.1,
             loading_fraction=0.05,
-            properties=props,
-            rho_base=_RHO,
             cfg=cfg,
             ambient_C=40.0,
             cooling_years=0.0,
@@ -88,13 +85,10 @@ class TestFindMinHActive:
 
     def test_infeasible_returns_inf(self):
         """Enormous source, large radius → infeasible at H_SEARCH_MAX → returns inf."""
-        props = _make_props(decay_func=lambda t: 1000.0 * np.exp(-0.001 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 1000.0 * np.exp(-0.001 * t))
         result = find_min_h_active(
             R=0.5,
             loading_fraction=0.3,
-            properties=props,
-            rho_base=_RHO,
             cfg=cfg,
             ambient_C=40.0,
             cooling_years=0.0,
@@ -117,13 +111,13 @@ class TestFindMinHActive:
 
         Tolerance ±15% to account for transient overshoot.
         """
-        props = _make_props(decay_func=lambda t: 500.0 * np.exp(-0.001 * t))
-        cfg   = _make_cfg(nodes=20)
+        cfg = _make_cfg(
+            decay=lambda t: 500.0 * np.exp(-0.001 * t),
+            nodes=20,
+        )
         result = find_min_h_active(
             R=0.1,
             loading_fraction=0.15,
-            properties=props,
-            rho_base=_RHO,
             cfg=cfg,
             ambient_C=40.0,
             cooling_years=0.0,
@@ -136,14 +130,11 @@ class TestFindMinHActive:
 
     def test_min_h_increases_with_loading(self):
         """Higher waste loading → higher Q_vol → requires higher h_min."""
-        props = _make_props(decay_func=lambda t: 500.0 * np.exp(-0.001 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 500.0 * np.exp(-0.001 * t))
         h_results = [
             find_min_h_active(
                 R=0.1,
                 loading_fraction=loading,
-                properties=props,
-                rho_base=_RHO,
                 cfg=cfg,
                 ambient_C=40.0,
                 cooling_years=0.0,
@@ -165,14 +156,13 @@ class TestFindMinHActive:
         This is the trade the archetype library exposes: waiting longer buys
         the same margin a stronger cooling system would.
         """
-        props = _make_props(decay_func=lambda t: 500.0 * np.exp(-0.5 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 500.0 * np.exp(-0.5 * t))
         early = find_min_h_active(
-            R=0.1, loading_fraction=0.15, properties=props, rho_base=_RHO,
+            R=0.1, loading_fraction=0.15,
             cfg=cfg, ambient_C=40.0, cooling_years=0.0,
         )
         late = find_min_h_active(
-            R=0.1, loading_fraction=0.15, properties=props, rho_base=_RHO,
+            R=0.1, loading_fraction=0.15,
             cfg=cfg, ambient_C=40.0, cooling_years=3.0,
         )
         assert np.isfinite(early)
@@ -182,14 +172,13 @@ class TestFindMinHActive:
 
     def test_cooler_facility_lowers_required_h(self):
         """A colder hall needs less convective performance for the same design."""
-        props = _make_props(decay_func=lambda t: 500.0 * np.exp(-0.001 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 500.0 * np.exp(-0.001 * t))
         warm = find_min_h_active(
-            R=0.1, loading_fraction=0.15, properties=props, rho_base=_RHO,
+            R=0.1, loading_fraction=0.15,
             cfg=cfg, ambient_C=40.0, cooling_years=0.0,
         )
         cold = find_min_h_active(
-            R=0.1, loading_fraction=0.15, properties=props, rho_base=_RHO,
+            R=0.1, loading_fraction=0.15,
             cfg=cfg, ambient_C=15.0, cooling_years=0.0,
         )
         assert cold < warm, f"colder ambient should need less h: {warm} -> {cold}"
@@ -206,13 +195,10 @@ class TestFindTotalDecayYears:
 
     def test_immediately_safe_returns_zero(self):
         """Tiny source → Q_vol < Q_allowable at t=0 → returns 0.0."""
-        props = _make_props(decay_func=lambda t: 0.001 * np.exp(-1.0 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 0.001 * np.exp(-1.0 * t))
         result = find_total_decay_years(
             R=0.3,
             loading_fraction=0.05,
-            properties=props,
-            rho_base=_RHO,
             cfg=cfg,
             surface_limit_C=_BENTONITE_SURFACE_C,
         )
@@ -220,13 +206,10 @@ class TestFindTotalDecayYears:
 
     def test_never_safe_returns_inf(self):
         """Near-constant source: Q_vol > Q_allowable even at t = 1000 yr → inf."""
-        props = _make_props(decay_func=lambda t: 100.0 * np.exp(-1e-5 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 100.0 * np.exp(-1e-5 * t))
         result = find_total_decay_years(
             R=0.3,
             loading_fraction=0.3,
-            properties=props,
-            rho_base=_RHO,
             cfg=cfg,
             surface_limit_C=_BENTONITE_SURFACE_C,
         )
@@ -248,13 +231,10 @@ class TestFindTotalDecayYears:
           t = (1/λ) × ln(A·ρ_eff·loading / Q_allow)
             = 2 × ln(13888.9 / 2000) ≈ 3.876 yr
         """
-        props = _make_props(decay_func=lambda t: 50.0 * np.exp(-0.5 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 50.0 * np.exp(-0.5 * t))
         result = find_total_decay_years(
             R=0.3,
             loading_fraction=0.1,
-            properties=props,
-            rho_base=_RHO,
             cfg=cfg,
             surface_limit_C=_BENTONITE_SURFACE_C,
         )
@@ -276,14 +256,11 @@ class TestFindTotalDecayYears:
 
     def test_increases_with_loading(self):
         """Higher waste loading → longer wait before passive safety."""
-        props = _make_props(decay_func=lambda t: 50.0 * np.exp(-0.5 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 50.0 * np.exp(-0.5 * t))
         t_results = [
             find_total_decay_years(
                 R=0.3,
                 loading_fraction=loading,
-                properties=props,
-                rho_base=_RHO,
                 cfg=cfg,
                 surface_limit_C=_BENTONITE_SURFACE_C,
             )
@@ -303,11 +280,9 @@ class TestFindTotalDecayYears:
         so the centreline-only milestone cannot come later.  This is what
         guarantees t_coolers_off <= t_geo.
         """
-        props = _make_props(decay_func=lambda t: 50.0 * np.exp(-0.5 * t))
-        cfg   = _make_cfg()
+        cfg = _make_cfg(decay=lambda t: 50.0 * np.exp(-0.5 * t))
         kwargs = dict(
-            R=0.3, loading_fraction=0.1, properties=props,
-            rho_base=_RHO, cfg=cfg,
+            R=0.3, loading_fraction=0.1, cfg=cfg,
         )
         with_surface = find_total_decay_years(
             surface_limit_C=_BENTONITE_SURFACE_C, **kwargs,

@@ -8,7 +8,6 @@ Tests verify:
 """
 
 import numpy as np
-import pytest
 
 from decay_preprocessor.decay_fitter import fit_decay_curve
 

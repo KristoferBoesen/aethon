@@ -27,7 +27,6 @@ import tempfile
 import numpy as np
 import pandas as pd
 import pytest
-import scipy.interpolate as interp
 
 from decay_preprocessor.chain_parser import parse_chain
 from decay_preprocessor.bateman_solver import solve_decay

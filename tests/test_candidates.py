@@ -35,7 +35,6 @@ def _make_cfg(**overrides):
         "safety_factor": 1.0,
         "passive_ambient_C": 50.0,
         "passive_h": 5.0,
-        "h_passive": 5.0,
         "surface_limits_C": {"Bentonite": 100.0, "Salt": 200.0},
         "cooling_archetypes": {},
         "total_waste_mass_kg": 500.0,
@@ -188,8 +187,6 @@ class TestEvaluateCandidates:
         T_centre, _ = peak_temperatures(
             R=row["Radius_m"],
             loading_fraction=row["Loading_Pct"] / 100.0,
-            properties=cfg["waste_form"],
-            rho_base=_RHO,
             h=row["Min_H_Active"],
             ambient_C=row["T_ambient_active_C"],
             cooling_years=row["t_encap_yr"],

@@ -11,13 +11,6 @@ Running only the fast tests::
 Running all tests::
 
     pytest tests/ -v
-
-Note: pytest will emit a warning about the unknown 'slow' marker unless
-markers are registered.  To suppress it, add to a conftest.py or pytest.ini::
-
-    [pytest]
-    markers =
-        slow: marks slow-running integration tests
 """
 
 from pathlib import Path
@@ -34,7 +27,7 @@ from aethon.config_loader import load_config
 _TEST_DIR      = Path(__file__).parent
 _REPO_ROOT     = _TEST_DIR.parent
 _INVENTORY_CSV = _REPO_ROOT / "examples" / "msr_inventory_5y.csv"
-_CHAIN_XML     = _REPO_ROOT / "chain_endfb71_pwr.xml"
+_CHAIN_XML     = _REPO_ROOT / "data" / "chain_endfb71_pwr.xml"
 
 
 # ---------------------------------------------------------------------------
